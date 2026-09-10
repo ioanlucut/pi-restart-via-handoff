@@ -1,0 +1,229 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+
+const COMMAND_NAME = 'restart-via-handoff';
+const HANDOFF_SKILL_NAME = 'handoff';
+const DEFAULT_AGENT_START_TIMEOUT_MS = 60_000;
+
+type HandoffPathParts = {
+  cwd: string;
+  gitRoot?: string;
+  homeDirectory: string;
+  now: Date;
+  uniqueId: string;
+};
+
+type RestartViaHandoffDependencies = {
+  prepareHandoffPath?: (cwd: string) => Promise<string>;
+  readHandoff?: (handoffPath: string) => Promise<string>;
+  agentStartTimeoutMs?: number;
+};
+
+type AgentStartWaiter = {
+  promise: Promise<void>;
+  resolve: () => void;
+};
+
+function createAgentStartWaiter(): AgentStartWaiter {
+  let resolve = () => {};
+  const promise = new Promise<void>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function safePathSegment(value: string): string {
+  return value.replaceAll(/[^a-zA-Z0-9._-]/g, '-');
+}
+
+export function buildHandoffPath(parts: HandoffPathParts): string {
+  const repositoryName = safePathSegment(
+    basename(parts.gitRoot ?? parts.cwd) || 'workspace',
+  );
+  const timestamp = parts.now.toISOString().replaceAll(/[:.]/g, '-');
+  const filename = `${timestamp}-restart-via-handoff-${safePathSegment(parts.uniqueId)}.md`;
+  return join(
+    parts.homeDirectory,
+    'handoffs',
+    repositoryName,
+    filename,
+  );
+}
+
+async function resolveGitRoot(pi: ExtensionAPI, cwd: string): Promise<string | undefined> {
+  const result = await pi.exec('git', ['rev-parse', '--show-toplevel'], {
+    cwd,
+    timeout: 5_000,
+  });
+  if (result.code !== 0) return undefined;
+  return result.stdout.trim() || undefined;
+}
+
+async function prepareDefaultHandoffPath(
+  pi: ExtensionAPI,
+  cwd: string,
+): Promise<string> {
+  const handoffPath = buildHandoffPath({
+    cwd,
+    gitRoot: await resolveGitRoot(pi, cwd),
+    homeDirectory: homedir(),
+    now: new Date(),
+    uniqueId: randomUUID(),
+  });
+  await mkdir(dirname(handoffPath), { recursive: true });
+  return handoffPath;
+}
+
+function createHandoffRequest(handoffPath: string, focus: string): string {
+  const focusInstruction = focus
+    ? `Focus the next session on: ${focus}\n\n`
+    : 'Prepare the next session to continue the current work.\n\n';
+  return `/skill:${HANDOFF_SKILL_NAME} ${focusInstruction}Save the handoff document at exactly this path:\n${handoffPath}\n\nThe restart command will verify that exact file before creating the new session.`;
+}
+
+function createContinuationRequest(handoffPath: string): string {
+  return `Read the handoff document at \`${handoffPath}\` and continue the work it describes. Treat it as authoritative context from the previous session, invoke the suggested skills it names, and proceed without asking me to restate the task.`;
+}
+
+async function startsBeforeTimeout(
+  agentStarted: Promise<void>,
+  timeoutMs: number,
+): Promise<boolean> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<boolean>((resolve) => {
+    timeout = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const started = agentStarted.then(() => true);
+  const result = await Promise.race([started, timedOut]);
+  if (timeout) clearTimeout(timeout);
+  return result;
+}
+
+export function registerRestartViaHandoff(
+  pi: ExtensionAPI,
+  dependencies: RestartViaHandoffDependencies = {},
+): void {
+  const prepareHandoffPath =
+    dependencies.prepareHandoffPath ??
+    ((cwd: string) => prepareDefaultHandoffPath(pi, cwd));
+  const readHandoff =
+    dependencies.readHandoff ??
+    ((handoffPath: string) => readFile(handoffPath, 'utf8'));
+  const agentStartTimeoutMs =
+    dependencies.agentStartTimeoutMs ?? DEFAULT_AGENT_START_TIMEOUT_MS;
+
+  let restartInProgress = false;
+  let resolveAgentStart: (() => void) | undefined;
+
+  pi.on('agent_start', () => {
+    resolveAgentStart?.();
+    resolveAgentStart = undefined;
+  });
+
+  pi.registerCommand(COMMAND_NAME, {
+    description: 'Create a handoff, start a new session, and continue automatically',
+    handler: async (args, ctx) => {
+      if (restartInProgress || !ctx.isIdle()) {
+        ctx.ui.notify(
+          'Wait for the current agent turn to finish, then run /restart-via-handoff again.',
+          'warning',
+        );
+        return;
+      }
+      if (!ctx.model) {
+        ctx.ui.notify(
+          '/restart-via-handoff requires an active model.',
+          'error',
+        );
+        return;
+      }
+      const handoffSkillAvailable = ctx
+        .getSystemPromptOptions()
+        .skills?.some((skill) => skill.name === HANDOFF_SKILL_NAME);
+      if (!handoffSkillAvailable) {
+        ctx.ui.notify(
+          '/restart-via-handoff requires the handoff skill to be available in this session.',
+          'error',
+        );
+        return;
+      }
+
+      restartInProgress = true;
+      try {
+        const handoffPath = await prepareHandoffPath(ctx.cwd);
+        const currentSessionFile = ctx.sessionManager.getSessionFile();
+        const agentStartWaiter = createAgentStartWaiter();
+        resolveAgentStart = agentStartWaiter.resolve;
+
+        ctx.ui.notify('Creating handoff before restarting…', 'info');
+        pi.sendUserMessage(createHandoffRequest(handoffPath, args.trim()), {
+          expandPromptTemplates: true,
+        });
+
+        const agentStarted = await startsBeforeTimeout(
+          agentStartWaiter.promise,
+          agentStartTimeoutMs,
+        );
+        if (!agentStarted) {
+          resolveAgentStart = undefined;
+          ctx.ui.notify(
+            'The handoff turn did not start; the current session remains active.',
+            'error',
+          );
+          return;
+        }
+
+        await ctx.waitForIdle();
+
+        let handoffContent: string;
+        try {
+          handoffContent = await readHandoff(handoffPath);
+        } catch {
+          handoffContent = '';
+        }
+        if (!handoffContent.trim()) {
+          ctx.ui.notify(
+            'The handoff file was not created with content; the current session remains active.',
+            'error',
+          );
+          return;
+        }
+
+        const continuationRequest = createContinuationRequest(handoffPath);
+        const newSessionResult = await ctx.newSession({
+          ...(currentSessionFile ? { parentSession: currentSessionFile } : {}),
+          withSession: async (replacementCtx) => {
+            try {
+              await replacementCtx.sendUserMessage(continuationRequest);
+            } catch (error) {
+              replacementCtx.ui.setEditorText(continuationRequest);
+              replacementCtx.ui.notify(
+                `The new session opened, but automatic continuation failed: ${error instanceof Error ? error.message : String(error)}`,
+                'error',
+              );
+            }
+          },
+        });
+
+        if (newSessionResult.cancelled) {
+          ctx.ui.notify('New session creation was cancelled.', 'info');
+        }
+      } catch (error) {
+        ctx.ui.notify(
+          `Could not restart via handoff: ${error instanceof Error ? error.message : String(error)}`,
+          'error',
+        );
+      } finally {
+        resolveAgentStart = undefined;
+        restartInProgress = false;
+      }
+    },
+  });
+}
+
+export default function restartViaHandoffExtension(pi: ExtensionAPI): void {
+  registerRestartViaHandoff(pi);
+}
