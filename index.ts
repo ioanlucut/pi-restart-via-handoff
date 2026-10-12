@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
-const COMMAND_NAME = 'restart-via-handoff';
+const COMMAND_NAME = 'istack-restart-via-handoff';
 const HANDOFF_SKILL_NAME = 'handoff';
 const DEFAULT_AGENT_START_TIMEOUT_MS = 60_000;
 
@@ -44,7 +44,7 @@ export function buildHandoffPath(parts: HandoffPathParts): string {
     basename(parts.gitRoot ?? parts.cwd) || 'workspace',
   );
   const timestamp = parts.now.toISOString().replaceAll(/[:.]/g, '-');
-  const filename = `${timestamp}-restart-via-handoff-${safePathSegment(parts.uniqueId)}.md`;
+  const filename = `${timestamp}-istack-restart-via-handoff-${safePathSegment(parts.uniqueId)}.md`;
   return join(
     parts.homeDirectory,
     'handoffs',
@@ -128,14 +128,14 @@ export function registerRestartViaHandoff(
     handler: async (args, ctx) => {
       if (restartInProgress || !ctx.isIdle()) {
         ctx.ui.notify(
-          'Wait for the current agent turn to finish, then run /restart-via-handoff again.',
+          'Wait for the current agent turn to finish, then run /istack-restart-via-handoff again.',
           'warning',
         );
         return;
       }
       if (!ctx.model) {
         ctx.ui.notify(
-          '/restart-via-handoff requires an active model.',
+          '/istack-restart-via-handoff requires an active model.',
           'error',
         );
         return;
@@ -145,7 +145,7 @@ export function registerRestartViaHandoff(
         .skills?.some((skill) => skill.name === HANDOFF_SKILL_NAME);
       if (!handoffSkillAvailable) {
         ctx.ui.notify(
-          '/restart-via-handoff requires the handoff skill to be available in this session.',
+          '/istack-restart-via-handoff requires the handoff skill to be available in this session.',
           'error',
         );
         return;

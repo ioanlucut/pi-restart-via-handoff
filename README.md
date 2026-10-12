@@ -1,12 +1,12 @@
-# restart-via-handoff
+# istack-restart-via-handoff
 
 Global Pi extension that replaces the current session only after the installed `handoff` skill creates a readable handoff document.
 
 ## Usage
 
 ```text
-/restart-via-handoff
-/restart-via-handoff finish verification and prepare the PR
+/istack-restart-via-handoff
+/istack-restart-via-handoff finish verification and prepare the PR
 ```
 
 The optional text focuses the handoff on the next session's work. The command must be run while the agent is idle and the `handoff` skill is available.
