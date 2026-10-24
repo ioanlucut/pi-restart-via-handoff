@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { AgentBeforeSettleEvent, ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
 const COMMAND_NAME = 'istack-restart-via-handoff';
 const HANDOFF_SKILL_NAME = 'handoff';
@@ -117,8 +117,22 @@ export function registerRestartViaHandoff(
 
   let restartInProgress = false;
   let resolveAgentStart: (() => void) | undefined;
+  let cancelRestart: (() => void) | undefined;
+  let handoffOutcome: AgentBeforeSettleEvent['outcome'] | undefined;
 
   pi.on('agent_start', () => {
+    resolveAgentStart?.();
+    resolveAgentStart = undefined;
+  });
+
+  pi.on('agent_before_settle', (event) => {
+    if (restartInProgress) handoffOutcome = event.outcome;
+  });
+  pi.on('agent_settled', (event) => {
+    if (restartInProgress && event.aborted) handoffOutcome = 'aborted';
+  });
+  pi.on('session_shutdown', () => {
+    cancelRestart?.();
     resolveAgentStart?.();
     resolveAgentStart = undefined;
   });
@@ -152,8 +166,14 @@ export function registerRestartViaHandoff(
       }
 
       restartInProgress = true;
+      handoffOutcome = undefined;
+      const shutdown = new Error('Restart cancelled because the session shut down.');
+      const cancelled = new Promise<never>((_resolve, reject) => {
+        cancelRestart = () => reject(shutdown);
+      });
+      const wait = <T>(work: Promise<T>) => Promise.race([work, cancelled]);
       try {
-        const handoffPath = await prepareHandoffPath(ctx.cwd);
+        const handoffPath = await wait(prepareHandoffPath(ctx.cwd));
         const currentSessionFile = ctx.sessionManager.getSessionFile();
         const agentStartWaiter = createAgentStartWaiter();
         resolveAgentStart = agentStartWaiter.resolve;
@@ -163,10 +183,10 @@ export function registerRestartViaHandoff(
           expandPromptTemplates: true,
         });
 
-        const agentStarted = await startsBeforeTimeout(
+        const agentStarted = await wait(startsBeforeTimeout(
           agentStartWaiter.promise,
           agentStartTimeoutMs,
-        );
+        ));
         if (!agentStarted) {
           resolveAgentStart = undefined;
           ctx.ui.notify(
@@ -176,14 +196,16 @@ export function registerRestartViaHandoff(
           return;
         }
 
-        await ctx.waitForIdle();
-
-        let handoffContent: string;
-        try {
-          handoffContent = await readHandoff(handoffPath);
-        } catch {
-          handoffContent = '';
+        await wait(ctx.waitForIdle());
+        if (handoffOutcome !== 'completed') {
+          ctx.ui.notify(
+            'The handoff turn did not complete; the current session remains active.',
+            'error',
+          );
+          return;
         }
+
+        const handoffContent = await wait(readHandoff(handoffPath).catch(() => ''));
         if (!handoffContent.trim()) {
           ctx.ui.notify(
             'The handoff file was not created with content; the current session remains active.',
@@ -193,6 +215,7 @@ export function registerRestartViaHandoff(
         }
 
         const continuationRequest = createContinuationRequest(handoffPath);
+        cancelRestart = undefined;
         const newSessionResult = await ctx.newSession({
           ...(currentSessionFile ? { parentSession: currentSessionFile } : {}),
           withSession: async (replacementCtx) => {
@@ -212,11 +235,13 @@ export function registerRestartViaHandoff(
           ctx.ui.notify('New session creation was cancelled.', 'info');
         }
       } catch (error) {
+        if (error === shutdown) return;
         ctx.ui.notify(
           `Could not restart via handoff: ${error instanceof Error ? error.message : String(error)}`,
           'error',
         );
       } finally {
+        cancelRestart = undefined;
         resolveAgentStart = undefined;
         restartInProgress = false;
       }

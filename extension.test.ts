@@ -4,6 +4,12 @@ import {
   registerRestartViaHandoff,
 } from './index.ts';
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 type Command = {
   description: string;
   handler: (args: string, ctx: RestartContext) => Promise<void>;
@@ -25,12 +31,17 @@ function createHarness(options: {
   idle?: boolean;
   model?: { id: string } | undefined;
   skills?: Array<{ name: string }>;
+  outcome?: 'completed' | 'aborted' | 'error';
+  abortedAtSettlement?: boolean;
 } = {}) {
   const commands = new Map<string, Command>();
-  const handlers = new Map<string, Array<() => void>>();
+  const handlers = new Map<string, Array<(event: Record<string, unknown>) => void>>();
+  const emit = (name: string, event: Record<string, unknown> = {}) => {
+    for (const handler of handlers.get(name) ?? []) handler(event);
+  };
   const replacementSendUserMessage = vi.fn().mockResolvedValue(undefined);
   const pi = {
-    on(eventName: string, handler: () => void) {
+    on(eventName: string, handler: (event: Record<string, unknown>) => void) {
       const eventHandlers = handlers.get(eventName) ?? [];
       eventHandlers.push(handler);
       handlers.set(eventName, eventHandlers);
@@ -40,7 +51,7 @@ function createHarness(options: {
     },
     sendUserMessage: vi.fn((_message: string) => {
       queueMicrotask(() => {
-        for (const handler of handlers.get('agent_start') ?? []) handler();
+        emit('agent_start');
       });
     }),
   };
@@ -57,7 +68,10 @@ function createHarness(options: {
       getSessionFile: () => '/sessions/current.jsonl',
     },
     ui: { notify: vi.fn() },
-    waitForIdle: vi.fn().mockResolvedValue(undefined),
+    waitForIdle: vi.fn(async () => {
+      emit('agent_before_settle', { outcome: options.outcome ?? 'completed' });
+      emit('agent_settled', { aborted: options.abortedAtSettlement ?? false });
+    }),
     newSession: vi.fn(async (newSessionOptions) => {
       await newSessionOptions.withSession({
         sendUserMessage: replacementSendUserMessage,
@@ -79,6 +93,7 @@ function createHarness(options: {
   });
 
   return {
+    emit,
     commands,
     ctx,
     pi,
@@ -131,6 +146,54 @@ describe('/istack-restart-via-handoff', () => {
     expect(replacementSendUserMessage.mock.calls[0][0]).toContain(
       'continue the work',
     );
+  });
+
+  it.each(['aborted', 'error'] as const)('keeps a partial handoff in the current session after %s', async (outcome) => {
+    const { commands, ctx } = createHarness({ outcome, handoffContent: '# Partial handoff' });
+
+    await commands.get('istack-restart-via-handoff')!.handler('', ctx);
+
+    expect(ctx.newSession).not.toHaveBeenCalled();
+    expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining('did not complete'), 'error');
+  });
+
+  it('keeps the current session when cancelled after the completed boundary', async () => {
+    const { commands, ctx } = createHarness({ abortedAtSettlement: true });
+    await commands.get('istack-restart-via-handoff')!.handler('', ctx);
+    expect(ctx.newSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['prepare', 'start', 'idle', 'read'] as const)('cancels a restart during %s on shutdown', async (stage) => {
+    const { commands, ctx, pi, emit, prepareHandoffPath, readHandoff } = createHarness();
+    const reached = deferred<void>();
+    const pending = deferred<void>();
+    if (stage === 'prepare') prepareHandoffPath.mockImplementationOnce(() => { reached.resolve(); return pending.promise.then(() => '/archive/handoff.md'); });
+    if (stage === 'start') pi.sendUserMessage.mockImplementationOnce(() => { reached.resolve(); });
+    if (stage === 'idle') ctx.waitForIdle.mockImplementationOnce(() => { reached.resolve(); return pending.promise; });
+    if (stage === 'read') readHandoff.mockImplementationOnce(() => { reached.resolve(); return pending.promise.then(() => '# Handoff'); });
+
+    const command = commands.get('istack-restart-via-handoff')!.handler('', ctx);
+    await reached.promise;
+    ctx.ui.notify.mockClear();
+    emit('session_shutdown');
+    await command;
+    pending.resolve();
+    emit('agent_start');
+    await Promise.resolve();
+
+    expect(ctx.newSession).not.toHaveBeenCalled();
+    expect(ctx.ui.notify).not.toHaveBeenCalled();
+  });
+
+  it('does not cancel its own new-session shutdown', async () => {
+    const { commands, ctx, emit, replacementSendUserMessage } = createHarness();
+    ctx.newSession.mockImplementationOnce(async (options) => {
+      emit('session_shutdown');
+      await options.withSession({ sendUserMessage: replacementSendUserMessage });
+      return { cancelled: false };
+    });
+    await commands.get('istack-restart-via-handoff')!.handler('', ctx);
+    expect(replacementSendUserMessage).toHaveBeenCalledOnce();
   });
 
   it('requires an active model before creating an archive path', async () => {
