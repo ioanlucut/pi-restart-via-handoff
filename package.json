@@ -1,17 +1,49 @@
 {
   "name": "@ioanlucut/pi-restart-via-handoff",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Pi extension: /restart-via-handoff writes a handoff document, checks it, and continues the work in a fresh session with a clean context.",
+  "license": "MIT",
+  "author": "Ioan Lucut",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "handoff",
+    "context"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ioanlucut/pi-restart-via-handoff.git"
+  },
+  "homepage": "https://github.com/ioanlucut/pi-restart-via-handoff#readme",
+  "bugs": "https://github.com/ioanlucut/pi-restart-via-handoff/issues",
   "type": "module",
   "pi": {
     "extensions": [
       "./index.ts"
     ]
   },
-  "devDependencies": {
-    "@types/node": "^26.6.2",
-    "typescript": "^7.0.2"
+  "files": [
+    "index.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "vitest run --coverage",
+    "test:integration": "vitest run --config vitest.integration.config.js",
+    "typecheck": "tsc"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^1.5.0",
+    "@earendil-works/pi-coding-agent": "^1.5.0",
+    "@earendil-works/pi-tui": "^1.5.0",
+    "@types/node": "^26.6.2",
+    "@vitest/coverage-v8": "^5.0.5",
+    "typebox": "1.3.27",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
   }
 }

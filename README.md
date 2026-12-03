@@ -1,22 +1,76 @@
-# istack-restart-via-handoff
+# pi-restart-via-handoff
 
-Global Pi extension that replaces the current session only after the installed `handoff` skill creates a readable handoff document.
+[![test](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml/badge.svg)](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## Usage
+Long agent sessions get slow, expensive, and forgetful as the context fills up. Compaction summarizes blindly. `/restart-via-handoff` asks the agent itself to write a handoff document, proves the file exists, then opens a fresh [Pi](https://github.com/earendil-works/pi) session that reads it and keeps working. One command, no copy-paste, and the old session stays intact if anything fails.
 
-```text
-/istack-restart-via-handoff
-/istack-restart-via-handoff finish verification and prepare the PR
+```sh
+pi install git:github.com/ioanlucut/pi-restart-via-handoff
+npx skills@latest add mattpocock/skills -a pi    # provides the `handoff` skill it drives
 ```
 
-The optional text focuses the handoff on the next session's work. The command must be run while the agent is idle and the `handoff` skill is available.
+Then `/reload` in Pi.
 
-## Flow
+## Use
 
-1. Creates a unique UTC-timestamped path under `~/handoffs/<repo-name>/`.
-2. Sends a literal `/skill:handoff` request in the current session, including that exact output path.
-3. Waits for the handoff turn to settle and verifies that the file contains text.
-4. Creates a new Pi session linked to the previous session as its parent.
-5. Immediately asks the fresh agent to read the handoff, invoke its suggested skills, and continue the work.
+```text
+/restart-via-handoff
+/restart-via-handoff finish verification and open the PR    # focus the next session
+```
 
-If the handoff turn does not start, the file is missing or empty, or a session guard cancels `/new`, the current session remains active. If the new session opens but its automatic prompt fails, the extension places the continuation request in the editor as a fallback.
+Run it while the agent is idle.
+
+## How it works
+
+```text
+current session                                   new session (parent = current)
+───────────────                                   ──────────────────────────────
+1. pick a unique path
+   <archive>/<repo>/<UTC time>-restart-via-handoff-<uuid>.md
+2. send  /skill:handoff <focus> + "save at exactly <path>"
+3. wait for that turn to settle as "completed"
+4. read <path>; must contain text
+5. ctx.newSession({ parentSession }) ───────────▶ 6. "Read <path>, invoke its suggested
+                                                      skills, and continue the work."
+```
+
+Each step is a gate. The current session stays active, with a message saying why, when:
+
+| Failure | Result |
+| --- | --- |
+| No model, `handoff` skill missing, or agent busy | refused before anything is written; the skill error prints the install line |
+| The handoff turn does not start within 60 s | current session kept |
+| The turn ends aborted or with an error | current session kept |
+| The file is missing or empty | current session kept |
+| A session guard cancels `/new` | current session kept |
+| The new session opens but the prompt fails | the continuation prompt is put in the editor to send by hand |
+| Pi shuts down mid-restart | the restart is cancelled cleanly |
+
+The new session links to the old one as its parent, so `/tree` and session history still show where the work came from.
+
+## Settings
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `PI_HANDOFF_ARCHIVE_DIR` | `<Pi agent dir>/handoffs` (usually `~/.pi/agent/handoffs`) | Where handoff documents are kept, one folder per repository. |
+
+Handoffs are never overwritten: every file name has a UTC timestamp and a random id.
+
+## Credits
+
+The handoff document itself comes from the `handoff` skill in [mattpocock/skills](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823/skills/productivity/handoff). This extension adds the automation around it: the fixed path, the checks, and the session switch.
+
+## Develop
+
+```sh
+npm ci
+npm run typecheck
+npm test                                        # unit tests with coverage floors
+npm install --global @earendil-works/pi-coding-agent
+npm run test:integration                        # loads the extension through Pi's own loader
+```
+
+## License
+
+[MIT](LICENSE)

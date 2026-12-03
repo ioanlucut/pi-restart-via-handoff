@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { join } from 'node:path';
+import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import {
   buildHandoffPath,
+  handoffArchiveDirectory,
   registerRestartViaHandoff,
 } from './index.ts';
 
@@ -81,7 +84,7 @@ function createHarness(options: {
   };
   const prepareHandoffPath = vi
     .fn()
-    .mockResolvedValue('/archive/project/2026-09-10T12-00-00-000Z-istack-restart-via-handoff-id.md');
+    .mockResolvedValue('/archive/project/2026-09-10T12-00-00-000Z-restart-via-handoff-id.md');
   const readHandoff = vi
     .fn()
     .mockResolvedValue(options.handoffContent ?? '# Handoff\n\nContinue the work.');
@@ -103,11 +106,11 @@ function createHarness(options: {
   };
 }
 
-describe('/istack-restart-via-handoff', () => {
+describe('/restart-via-handoff', () => {
   it('registers only the namespaced command', () => {
     const { commands } = createHarness();
 
-    expect([...commands.keys()]).toEqual(['istack-restart-via-handoff']);
+    expect([...commands.keys()]).toEqual(['restart-via-handoff']);
   });
 
   it('invokes the handoff skill, waits for completion, and continues in a new session', async () => {
@@ -120,7 +123,7 @@ describe('/istack-restart-via-handoff', () => {
       replacementSendUserMessage,
     } = createHarness();
 
-    await commands.get('istack-restart-via-handoff')?.handler('finish verification', ctx);
+    await commands.get('restart-via-handoff')?.handler('finish verification', ctx);
 
     expect(prepareHandoffPath).toHaveBeenCalledWith('/workspace/project');
     expect(pi.sendUserMessage).toHaveBeenCalledWith(
@@ -130,7 +133,7 @@ describe('/istack-restart-via-handoff', () => {
     const handoffRequest = pi.sendUserMessage.mock.calls[0][0];
     expect(handoffRequest).toContain('Focus the next session on: finish verification');
     expect(handoffRequest).toContain(
-      '/archive/project/2026-09-10T12-00-00-000Z-istack-restart-via-handoff-id.md',
+      '/archive/project/2026-09-10T12-00-00-000Z-restart-via-handoff-id.md',
     );
     expect(ctx.waitForIdle).toHaveBeenCalledOnce();
     expect(readHandoff).toHaveBeenCalledOnce();
@@ -141,7 +144,7 @@ describe('/istack-restart-via-handoff', () => {
       expect.stringContaining('Read the handoff document at'),
     );
     expect(replacementSendUserMessage.mock.calls[0][0]).toContain(
-      '/archive/project/2026-09-10T12-00-00-000Z-istack-restart-via-handoff-id.md',
+      '/archive/project/2026-09-10T12-00-00-000Z-restart-via-handoff-id.md',
     );
     expect(replacementSendUserMessage.mock.calls[0][0]).toContain(
       'continue the work',
@@ -151,7 +154,7 @@ describe('/istack-restart-via-handoff', () => {
   it.each(['aborted', 'error'] as const)('keeps a partial handoff in the current session after %s', async (outcome) => {
     const { commands, ctx } = createHarness({ outcome, handoffContent: '# Partial handoff' });
 
-    await commands.get('istack-restart-via-handoff')!.handler('', ctx);
+    await commands.get('restart-via-handoff')!.handler('', ctx);
 
     expect(ctx.newSession).not.toHaveBeenCalled();
     expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining('did not complete'), 'error');
@@ -159,7 +162,7 @@ describe('/istack-restart-via-handoff', () => {
 
   it('keeps the current session when cancelled after the completed boundary', async () => {
     const { commands, ctx } = createHarness({ abortedAtSettlement: true });
-    await commands.get('istack-restart-via-handoff')!.handler('', ctx);
+    await commands.get('restart-via-handoff')!.handler('', ctx);
     expect(ctx.newSession).not.toHaveBeenCalled();
   });
 
@@ -172,7 +175,7 @@ describe('/istack-restart-via-handoff', () => {
     if (stage === 'idle') ctx.waitForIdle.mockImplementationOnce(() => { reached.resolve(); return pending.promise; });
     if (stage === 'read') readHandoff.mockImplementationOnce(() => { reached.resolve(); return pending.promise.then(() => '# Handoff'); });
 
-    const command = commands.get('istack-restart-via-handoff')!.handler('', ctx);
+    const command = commands.get('restart-via-handoff')!.handler('', ctx);
     await reached.promise;
     ctx.ui.notify.mockClear();
     emit('session_shutdown');
@@ -192,7 +195,7 @@ describe('/istack-restart-via-handoff', () => {
       await options.withSession({ sendUserMessage: replacementSendUserMessage });
       return { cancelled: false };
     });
-    await commands.get('istack-restart-via-handoff')!.handler('', ctx);
+    await commands.get('restart-via-handoff')!.handler('', ctx);
     expect(replacementSendUserMessage).toHaveBeenCalledOnce();
   });
 
@@ -201,10 +204,10 @@ describe('/istack-restart-via-handoff', () => {
       model: undefined,
     });
 
-    await commands.get('istack-restart-via-handoff')?.handler('', ctx);
+    await commands.get('restart-via-handoff')?.handler('', ctx);
 
     expect(ctx.ui.notify).toHaveBeenCalledWith(
-      '/istack-restart-via-handoff requires an active model.',
+      '/restart-via-handoff requires an active model.',
       'error',
     );
     expect(prepareHandoffPath).not.toHaveBeenCalled();
@@ -216,10 +219,10 @@ describe('/istack-restart-via-handoff', () => {
       skills: [],
     });
 
-    await commands.get('istack-restart-via-handoff')?.handler('', ctx);
+    await commands.get('restart-via-handoff')?.handler('', ctx);
 
     expect(ctx.ui.notify).toHaveBeenCalledWith(
-      '/istack-restart-via-handoff requires the handoff skill to be available in this session.',
+      '/restart-via-handoff requires the handoff skill. Install it with: npx skills@latest add mattpocock/skills -a pi',
       'error',
     );
     expect(prepareHandoffPath).not.toHaveBeenCalled();
@@ -229,10 +232,10 @@ describe('/istack-restart-via-handoff', () => {
   it('rejects invocation while the agent is busy', async () => {
     const { commands, ctx, pi } = createHarness({ idle: false });
 
-    await commands.get('istack-restart-via-handoff')?.handler('', ctx);
+    await commands.get('restart-via-handoff')?.handler('', ctx);
 
     expect(ctx.ui.notify).toHaveBeenCalledWith(
-      'Wait for the current agent turn to finish, then run /istack-restart-via-handoff again.',
+      'Wait for the current agent turn to finish, then run /restart-via-handoff again.',
       'warning',
     );
     expect(pi.sendUserMessage).not.toHaveBeenCalled();
@@ -241,7 +244,7 @@ describe('/istack-restart-via-handoff', () => {
   it('keeps the current session when the handoff file is empty', async () => {
     const { commands, ctx } = createHarness({ handoffContent: '   ' });
 
-    await commands.get('istack-restart-via-handoff')?.handler('', ctx);
+    await commands.get('restart-via-handoff')?.handler('', ctx);
 
     expect(ctx.ui.notify).toHaveBeenCalledWith(
       'The handoff file was not created with content; the current session remains active.',
@@ -256,13 +259,25 @@ describe('buildHandoffPath', () => {
     const path = buildHandoffPath({
       cwd: '/workspace/project/packages/app',
       gitRoot: '/workspace/project',
-      homeDirectory: '/home/developer',
+      archiveDirectory: '/home/developer/handoffs',
       now: new Date('2026-09-10T12:34:56.789Z'),
       uniqueId: 'abc-123',
     });
 
     expect(path).toBe(
-      '/home/developer/handoffs/project/2026-09-10T12-34-56-789Z-istack-restart-via-handoff-abc-123.md',
+      '/home/developer/handoffs/project/2026-09-10T12-34-56-789Z-restart-via-handoff-abc-123.md',
     );
+  });
+});
+
+describe('handoffArchiveDirectory', () => {
+  it('uses PI_HANDOFF_ARCHIVE_DIR when set', () => {
+    expect(handoffArchiveDirectory({ PI_HANDOFF_ARCHIVE_DIR: '/archive' })).toBe('/archive');
+  });
+
+  it('falls back to handoffs/ in the Pi agent directory when unset or blank', () => {
+    const fallback = join(getAgentDir(), 'handoffs');
+    expect(handoffArchiveDirectory({})).toBe(fallback);
+    expect(handoffArchiveDirectory({ PI_HANDOFF_ARCHIVE_DIR: '  ' })).toBe(fallback);
   });
 });
