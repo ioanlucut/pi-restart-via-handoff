@@ -21,7 +21,8 @@
   "pi": {
     "extensions": [
       "./index.ts"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/ioanlucut/pi-restart-via-handoff/main/docs/flow.png"
   },
   "files": [
     "index.ts",

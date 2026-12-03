@@ -1,9 +1,12 @@
 # pi-restart-via-handoff
 
-[![test](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml/badge.svg)](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+Context full? `/restart-via-handoff` has the agent write a handoff document, checks the file, and continues the work in a fresh [Pi](https://github.com/earendil-works/pi) session.
 
-Long agent sessions get slow, expensive, and forgetful as the context fills up. Compaction keeps a summary inside the same session. `/restart-via-handoff` instead asks the agent to write a handoff document with the `handoff` skill, proves the file exists, then opens a fresh [Pi](https://github.com/earendil-works/pi) session that reads it and keeps working. One command, no copy-paste, a document you can read and keep, and the old session stays active if anything fails before the switch.
+```text
+full session ──▶ /skill:handoff ──▶ handoff.md (checked) ──▶ new session reads it ──▶ work continues
+```
+
+![A full session writes handoff.md; a fresh session reads it and continues](docs/flow.svg)
 
 ```sh
 pi install git:github.com/ioanlucut/pi-restart-via-handoff
@@ -11,6 +14,11 @@ npx skills@latest add mattpocock/skills --skill handoff -a pi    # the skill it 
 ```
 
 Then `/reload` in Pi.
+
+[![test](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml/badge.svg)](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Long sessions get slow, expensive, and forgetful as the context fills up. Compaction keeps a summary inside the same session; this keeps a document you can read and keep, starts clean, and leaves the old session active if anything fails before the switch.
 
 ## Use
 
@@ -61,7 +69,7 @@ Handoffs are never overwritten: every file name has a UTC timestamp and a random
 
 ## Credits
 
-The handoff document itself comes from the `handoff` skill in [mattpocock/skills](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823/skills/productivity/handoff). This extension adds the automation around it: the fixed path, the checks, and the session switch.
+The handoff document itself comes from the [handoff](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823/skills/productivity/handoff) skill. This extension adds the automation around it: the fixed path, the checks, and the session switch.
 
 ## Develop
 

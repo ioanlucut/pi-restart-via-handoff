@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+  <title>restart-via-handoff: a full session writes a checked handoff file, then a fresh session reads it and continues</title>
+  <rect width="960" height="330" rx="14" fill="#0e1415"/>
+
+  <!-- old session -->
+  <rect x="28" y="40" width="270" height="250" rx="10" fill="#1b2324" stroke="#5f7476"/>
+  <text x="46" y="70" fill="#dedede" font-weight="700">current session</text>
+  <text x="46" y="94" fill="#819c9e">context 92% full, slow</text>
+  <rect x="46" y="112" width="234" height="16" rx="3" fill="#2b3536"/>
+  <rect x="46" y="112" width="215" height="16" rx="3" fill="#f27c7b"/>
+  <text x="46" y="160" fill="#dedede">&gt; /restart-via-handoff</text>
+  <text x="46" y="184" fill="#dedede">  finish the CSV writer</text>
+  <text x="46" y="222" fill="#95cb82">✓ handoff turn completed</text>
+  <text x="46" y="246" fill="#95cb82">✓ file exists, not empty</text>
+  <text x="46" y="270" fill="#819c9e">stays as the parent</text>
+
+  <!-- arrow 1 -->
+  <path d="M308 165 H372" stroke="#71ade7" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+  <text x="312" y="152" fill="#71ade7" font-size="13">writes</text>
+
+  <!-- handoff file -->
+  <path d="M384 70 h168 l26 26 v164 h-194 z" fill="#1b2324" stroke="#dfdf8e"/>
+  <path d="M552 70 v26 h26" fill="none" stroke="#dfdf8e"/>
+  <text x="400" y="100" fill="#dfdf8e" font-weight="700">handoff.md</text>
+  <text x="400" y="132" fill="#dedede" font-size="13">## Goal</text>
+  <text x="400" y="152" fill="#819c9e" font-size="13">CSV export</text>
+  <text x="400" y="178" fill="#dedede" font-size="13">## Done / Open</text>
+  <text x="400" y="198" fill="#819c9e" font-size="13">parser ✓  writer ◦</text>
+  <text x="400" y="224" fill="#dedede" font-size="13">## Suggested skills</text>
+  <text x="400" y="244" fill="#819c9e" font-size="13">tdd</text>
+  <text x="384" y="290" fill="#819c9e" font-size="12">&lt;archive&gt;/&lt;repo&gt;/&lt;UTC&gt;-…md</text>
+
+  <!-- arrow 2 -->
+  <path d="M590 165 H654" stroke="#71ade7" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+  <text x="594" y="152" fill="#71ade7" font-size="13">reads</text>
+
+  <!-- new session -->
+  <rect x="664" y="40" width="268" height="250" rx="10" fill="#1b2324" stroke="#95cb82"/>
+  <text x="682" y="70" fill="#dedede" font-weight="700">new session</text>
+  <text x="682" y="94" fill="#819c9e">context 4%, fast</text>
+  <rect x="682" y="112" width="232" height="16" rx="3" fill="#2b3536"/>
+  <rect x="682" y="112" width="10" height="16" rx="3" fill="#95cb82"/>
+  <text x="682" y="160" fill="#dedede">Read handoff.md and</text>
+  <text x="682" y="184" fill="#dedede">continue the work.</text>
+  <text x="682" y="222" fill="#cc8bc9">● writing the CSV writer</text>
+  <text x="682" y="270" fill="#819c9e">sent automatically</text>
+
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#71ade7"/>
+    </marker>
+  </defs>
+</svg>
