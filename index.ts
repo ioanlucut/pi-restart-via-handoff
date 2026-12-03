@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { getAgentDir, type AgentBeforeSettleEvent, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
 
 const COMMAND_NAME = 'restart-via-handoff';
@@ -48,9 +49,11 @@ export function buildHandoffPath(parts: HandoffPathParts): string {
   return join(parts.archiveDirectory, repositoryName, filename);
 }
 
-/** `$PI_HANDOFF_ARCHIVE_DIR` when set, else `handoffs/` in Pi's agent directory. */
-export function handoffArchiveDirectory(env: NodeJS.ProcessEnv = process.env): string {
-  return env[ARCHIVE_ENV]?.trim() || join(getAgentDir(), 'handoffs');
+/** `$PI_HANDOFF_ARCHIVE_DIR` as an absolute path (`~` expanded) when set, else `handoffs/` in Pi's agent directory. */
+export function handoffArchiveDirectory(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+  const configured = env[ARCHIVE_ENV]?.trim();
+  if (!configured) return join(getAgentDir(), 'handoffs');
+  return resolve(configured.replace(/^~(?=$|[\\/])/, home));
 }
 
 async function resolveGitRoot(pi: ExtensionAPI, cwd: string): Promise<string | undefined> {
@@ -159,7 +162,7 @@ export function registerRestartViaHandoff(
         .skills?.some((skill) => skill.name === HANDOFF_SKILL_NAME);
       if (!handoffSkillAvailable) {
         ctx.ui.notify(
-          '/restart-via-handoff requires the handoff skill. Install it with: npx skills@latest add mattpocock/skills -a pi',
+          '/restart-via-handoff requires the handoff skill. Install it with: npx skills@latest add mattpocock/skills --skill handoff -a pi',
           'error',
         );
         return;
@@ -178,7 +181,7 @@ export function registerRestartViaHandoff(
         const agentStartWaiter = createAgentStartWaiter();
         resolveAgentStart = agentStartWaiter.resolve;
 
-        ctx.ui.notify('Creating handoff before restarting…', 'info');
+        ctx.ui.notify(`Creating handoff at ${handoffPath}…`, 'info');
         pi.sendUserMessage(createHandoffRequest(handoffPath, args.trim()), {
           expandPromptTemplates: true,
         });

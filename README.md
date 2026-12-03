@@ -3,11 +3,11 @@
 [![test](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml/badge.svg)](https://github.com/ioanlucut/pi-restart-via-handoff/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Long agent sessions get slow, expensive, and forgetful as the context fills up. Compaction summarizes blindly. `/restart-via-handoff` asks the agent itself to write a handoff document, proves the file exists, then opens a fresh [Pi](https://github.com/earendil-works/pi) session that reads it and keeps working. One command, no copy-paste, and the old session stays intact if anything fails.
+Long agent sessions get slow, expensive, and forgetful as the context fills up. Compaction keeps a summary inside the same session. `/restart-via-handoff` instead asks the agent to write a handoff document with the `handoff` skill, proves the file exists, then opens a fresh [Pi](https://github.com/earendil-works/pi) session that reads it and keeps working. One command, no copy-paste, a document you can read and keep, and the old session stays active if anything fails before the switch.
 
 ```sh
 pi install git:github.com/ioanlucut/pi-restart-via-handoff
-npx skills@latest add mattpocock/skills -a pi    # provides the `handoff` skill it drives
+npx skills@latest add mattpocock/skills --skill handoff -a pi    # the skill it drives
 ```
 
 Then `/reload` in Pi.
@@ -35,27 +35,29 @@ current session                                   new session (parent = current)
                                                       skills, and continue the work."
 ```
 
-Each step is a gate. The current session stays active, with a message saying why, when:
+Each step is a gate. Before the switch, a failure keeps the current session active and says why:
 
 | Failure | Result |
 | --- | --- |
 | No model, `handoff` skill missing, or agent busy | refused before anything is written; the skill error prints the install line |
+| The archive folder cannot be created | current session kept |
 | The handoff turn does not start within 60 s | current session kept |
 | The turn ends aborted or with an error | current session kept |
 | The file is missing or empty | current session kept |
 | A session guard cancels `/new` | current session kept |
-| The new session opens but the prompt fails | the continuation prompt is put in the editor to send by hand |
-| Pi shuts down mid-restart | the restart is cancelled cleanly |
+| Pi shuts down mid-restart | the restart is cancelled |
 
-The new session links to the old one as its parent, so `/tree` and session history still show where the work came from.
+After the switch, if the new session cannot send its first prompt, the prompt is put in its editor to send by hand. A handoff file that was written stays on disk in every case.
+
+The new session records the old one as its parent session, so `/resume` shows where the work came from.
 
 ## Settings
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `PI_HANDOFF_ARCHIVE_DIR` | `<Pi agent dir>/handoffs` (usually `~/.pi/agent/handoffs`) | Where handoff documents are kept, one folder per repository. |
+| `PI_HANDOFF_ARCHIVE_DIR` | `<Pi agent dir>/handoffs` (usually `~/.pi/agent/handoffs`) | Where handoff documents are kept, in one folder per checkout (named after the Git root). `~` is expanded; a relative path is resolved against Pi's working directory. |
 
-Handoffs are never overwritten: every file name has a UTC timestamp and a random id.
+Handoffs are never overwritten: every file name has a UTC timestamp and a random id. The path is shown when the restart starts. Set the variable where every Pi launch sees it (for zsh, `~/.zshenv`), or launches without your shell fall back to the default.
 
 ## Credits
 

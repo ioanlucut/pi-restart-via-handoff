@@ -107,7 +107,7 @@ function createHarness(options: {
 }
 
 describe('/restart-via-handoff', () => {
-  it('registers only the namespaced command', () => {
+  it('registers only /restart-via-handoff', () => {
     const { commands } = createHarness();
 
     expect([...commands.keys()]).toEqual(['restart-via-handoff']);
@@ -222,7 +222,7 @@ describe('/restart-via-handoff', () => {
     await commands.get('restart-via-handoff')?.handler('', ctx);
 
     expect(ctx.ui.notify).toHaveBeenCalledWith(
-      '/restart-via-handoff requires the handoff skill. Install it with: npx skills@latest add mattpocock/skills -a pi',
+      '/restart-via-handoff requires the handoff skill. Install it with: npx skills@latest add mattpocock/skills --skill handoff -a pi',
       'error',
     );
     expect(prepareHandoffPath).not.toHaveBeenCalled();
@@ -273,6 +273,11 @@ describe('buildHandoffPath', () => {
 describe('handoffArchiveDirectory', () => {
   it('uses PI_HANDOFF_ARCHIVE_DIR when set', () => {
     expect(handoffArchiveDirectory({ PI_HANDOFF_ARCHIVE_DIR: '/archive' })).toBe('/archive');
+  });
+
+  it('expands ~ and makes a relative path absolute', () => {
+    expect(handoffArchiveDirectory({ PI_HANDOFF_ARCHIVE_DIR: '~/handoffs' }, '/home/me')).toBe('/home/me/handoffs');
+    expect(handoffArchiveDirectory({ PI_HANDOFF_ARCHIVE_DIR: 'notes' }, '/home/me')).toBe(join(process.cwd(), 'notes'));
   });
 
   it('falls back to handoffs/ in the Pi agent directory when unset or blank', () => {
